@@ -1,0 +1,73 @@
+# License plate cameras for Sunday Line's camera layer (sunday-line docs/plan.md 53).
+# Once a week: cut the cameras (OpenStreetMap nodes tagged surveillance:type=ALPR,
+# mapped with DeFlock, deflock.org) out of Geofabrik's US extract, write
+# cameras.json at the top of this repo, and republish GitHub Pages.
+# No secrets: it uses this repo's own token. scripts/publish_cells.py in the app
+# repo keeps cameras.json and this folder when it replaces the road squares.
+name: Cameras
+
+on:
+  schedule:
+    - cron: "23 9 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: cameras
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  cameras:
+    runs-on: ubuntu-latest
+    # The first run took 58 minutes, almost all of it downloading the 11 GB US file.
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: ethanmanco/sunday-line
+          path: app
+          sparse-checkout: pipeline
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool
+          pip install -q osmium==4.4.0
+      # Streamed: the US file (about 11 GB) never touches the disk.
+      - name: Cut the cameras out of the US extract
+        run: |
+          curl -fsSL --retry 5 --retry-delay 60 https://download.geofabrik.de/north-america/us-latest.osm.pbf \
+            | osmium tags-filter -F pbf -R - n/surveillance:type=ALPR -o "$RUNNER_TEMP/alpr.osm.pbf"
+      - name: Write cameras.json
+        working-directory: app
+        run: python -m pipeline.cameras "$RUNNER_TEMP/alpr.osm.pbf" "$RUNNER_TEMP/cameras.json"
+      # A broken download must never empty the map: keep last week's file unless this one looks whole.
+      - name: Check and commit
+        run: |
+          python - "$RUNNER_TEMP/cameras.json" <<'PY'
+          import json, sys
+          n = len(json.load(open(sys.argv[1]))["cameras"])
+          if n < 10000:
+              sys.exit(f"only {n} cameras; keeping the old file")
+          print(n, "cameras")
+          PY
+          CHANGED=$(python - "$RUNNER_TEMP/cameras.json" <<'PY'
+          import json, os, sys
+          new = json.load(open(sys.argv[1]))
+          old = json.load(open("cameras.json")) if os.path.exists("cameras.json") else {}
+          print("yes" if old.get("cameras") != new["cameras"] else "")
+          PY
+          )
+          if [ -z "$CHANGED" ]; then echo "No camera changes this week."; exit 0; fi
+          cp "$RUNNER_TEMP/cameras.json" cameras.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cameras.json
+          git commit -q -m "Cameras ($(date -u +%F))"
+          # The push starts the GitHub Pages build (asking for one as well made
+          # two run at once and one fail, 2026-12-21).
+          git push -q
