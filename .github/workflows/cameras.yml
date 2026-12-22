@@ -1,9 +1,10 @@
 # License plate cameras for Sunday Line's camera layer (sunday-line docs/plan.md 53).
 # Once a week: cut the cameras (OpenStreetMap nodes tagged surveillance:type=ALPR,
 # mapped with DeFlock, deflock.org) out of Geofabrik's US extract, write
-# cameras.json at the top of this repo, and republish GitHub Pages.
+# cameras.json at the top of this repo and the same cameras in one small file per
+# square in cams/ (for the count on road pages, plan 73), and republish GitHub Pages.
 # No secrets: it uses this repo's own token. scripts/publish_cells.py in the app
-# repo keeps cameras.json and this folder when it replaces the road squares.
+# repo keeps cameras.json, cams/ and this folder when it replaces the road squares.
 name: Cameras
 
 on:
@@ -44,7 +45,9 @@ jobs:
             | osmium tags-filter -F pbf -R - n/surveillance:type=ALPR -o "$RUNNER_TEMP/alpr.osm.pbf"
       - name: Write cameras.json
         working-directory: app
-        run: python -m pipeline.cameras "$RUNNER_TEMP/alpr.osm.pbf" "$RUNNER_TEMP/cameras.json"
+        run: |
+          python -m pipeline.cameras "$RUNNER_TEMP/alpr.osm.pbf" "$RUNNER_TEMP/cameras.json"
+          python -m pipeline.cameras squares "$RUNNER_TEMP/cameras.json" "$RUNNER_TEMP/cams"
       # A broken download must never empty the map: keep last week's file unless this one looks whole.
       - name: Check and commit
         run: |
@@ -64,9 +67,10 @@ jobs:
           )
           if [ -z "$CHANGED" ]; then echo "No camera changes this week."; exit 0; fi
           cp "$RUNNER_TEMP/cameras.json" cameras.json
+          rm -rf cams && cp -r "$RUNNER_TEMP/cams" cams
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add cameras.json
+          git add -A cameras.json cams
           git commit -q -m "Cameras ($(date -u +%F))"
           # The push starts the GitHub Pages build (asking for one as well made
           # two run at once and one fail, 2026-12-21).
