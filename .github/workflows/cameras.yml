@@ -58,16 +58,11 @@ jobs:
               sys.exit(f"only {n} cameras; keeping the old file")
           print(n, "cameras")
           PY
-          CHANGED=$(python - "$RUNNER_TEMP/cameras.json" <<'PY'
-          import json, os, sys
-          new = json.load(open(sys.argv[1]))
-          old = json.load(open("cameras.json")) if os.path.exists("cameras.json") else {}
-          print("yes" if old.get("cameras") != new["cameras"] else "")
-          PY
-          )
-          if [ -z "$CHANGED" ]; then echo "No camera changes this week."; exit 0; fi
-          cp "$RUNNER_TEMP/cameras.json" cameras.json
+          # The squares hold every camera, and the details people see when they tap one.
           rm -rf cams && cp -r "$RUNNER_TEMP/cams" cams
+          git add -A cams
+          if git diff --cached --quiet; then echo "No camera changes this week."; exit 0; fi
+          cp "$RUNNER_TEMP/cameras.json" cameras.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A cameras.json cams
